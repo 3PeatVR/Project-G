@@ -18,6 +18,7 @@ use clap::{Parser, Subcommand};
 use sdl2::event::Event;
 use sdl2::keyboard::Keycode;
 use sdl2::pixels::PixelFormatEnum;
+use gilrs::{Gilrs, Button, EventType, Axis};
 
 use bus::Bus;
 use cpu::Cpu;
@@ -50,11 +51,12 @@ fn main() {
             let rom_path = config.loaded_rom.as_ref().expect("No rom is placed in the ./roms/ folder");
             let bytes = std::fs::read(rom_path).expect("Rom could not be loaded");
             let rom = Rom::new(&bytes);
+            let mut gilrs = Gilrs::new().unwrap();
 
             let sdl_context = sdl2::init().unwrap();
             let video = sdl_context.video().unwrap();
             let window = video
-                .window("NES Emulator", 256 * 3, 240 * 3)
+                .window("Project G", 256 * 3, 240 * 3)
                 .position_centered()
                 .build()
                 .unwrap();
@@ -81,6 +83,16 @@ fn main() {
             key_map.insert(config.controls.start, joypad::InputsButtons::START);
             key_map.insert(config.controls.a, joypad::InputsButtons::A);
             key_map.insert(config.controls.b, joypad::InputsButtons::B);
+            
+            let mut pad_map = HashMap::new();
+            pad_map.insert(Button::DPadDown, joypad::InputsButtons::DOWN);
+            pad_map.insert(Button::DPadUp, joypad::InputsButtons::UP);
+            pad_map.insert(Button::DPadLeft, joypad::InputsButtons::LEFT);
+            pad_map.insert(Button::DPadRight, joypad::InputsButtons::RIGHT);
+            pad_map.insert(Button::West, joypad::InputsButtons::B);
+            pad_map.insert(Button::South, joypad::InputsButtons::A);
+            pad_map.insert(Button::Start, joypad::InputsButtons::START);
+            pad_map.insert(Button::Select, joypad::InputsButtons::SELECT);
 
             canvas.present();
 
@@ -110,9 +122,39 @@ fn main() {
                                 cpu.bus.joypad.set_button_pressed_status(key, false);
                             }
                         },
-                        _ => {}
-                    }
-                }
+                        _ => {},
+                    };
+                };
+
+                while let Some(event) = gilrs.next_event() {
+                    match event.event {
+                        EventType::ButtonPressed(button, _) => {
+                            if let Some(key) = pad_map.get(&button) {
+                                cpu.bus.joypad.set_button_pressed_status(key, true);
+                            }
+                        },
+                        EventType::ButtonReleased(button, _) => {
+                            if let Some(key) = pad_map.get(&button) {
+                                cpu.bus.joypad.set_button_pressed_status(key, false);
+                            }
+                        },
+                        EventType::AxisChanged(axis, value, _) => {
+                            const DEADZONE: f32 = 0.2;
+                            match axis {
+                                Axis::LeftStickX => {
+                                    cpu.bus.joypad.set_button_pressed_status(&joypad::InputsButtons::LEFT, value < -DEADZONE);
+                                    cpu.bus.joypad.set_button_pressed_status(&joypad::InputsButtons::RIGHT, value > DEADZONE);
+                                },
+                                Axis::LeftStickY => {
+                                    cpu.bus.joypad.set_button_pressed_status(&joypad::InputsButtons::DOWN, value < -DEADZONE);
+                                    cpu.bus.joypad.set_button_pressed_status(&joypad::InputsButtons::UP, value > DEADZONE);
+                                },
+                                _ => {}
+                            }
+                        },
+                        _ => {},
+                    };
+                };
             });
         },
         Commands::LoadRom => {
